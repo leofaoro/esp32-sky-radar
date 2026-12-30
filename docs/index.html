@@ -29,7 +29,7 @@ input[type=checkbox]{width:auto;accent-color:#69e6c2}button{cursor:pointer;font-
 </section>
 <section>
 <h2>Already installed?</h2>
-<p>If your screen shows “Set up tracker”, a radar or “Check Wi-Fi”, go straight to settings. For older firmware, <a href="install.html">update first</a> to enable flight filters.</p>
+<p>If your screen shows “Set up tracker”, a radar or “Check Wi-Fi”, go straight to settings. For older firmware, <a href="install.html">update first</a> to enable filters and distance estimates.</p>
 <a href="#configure">Set location and Wi-Fi →</a>
 </section>
 <small><a href="https://github.com/leofaoro/esp32-sky-radar">Hardware, source and manual installation</a></small>
@@ -82,7 +82,7 @@ input[type=checkbox]{width:auto;accent-color:#69e6c2}button{cursor:pointer;font-
 <p id="upgrade" hidden><a href="install.html">Update Sky Radar</a> and return here to select a filter. Your saved network is kept.</p>
 <details id="tips"><summary>Having trouble connecting?</summary>
 <p>Use a USB data cable and desktop Chrome or Edge. On Mac, allow the USB accessory when prompted. On Windows, look in Device Manager under Ports (COM &amp; LPT). Close other serial apps, reconnect the board and retry.</p>
-<p>If the display shows “Check Wi-Fi”, verify the password and use a 2.4 GHz network without a sign-in page. “No matches” means no confirmed routes match your filter yet. Allow time for route lookups or try All nearby aircraft. “Clear skies” means no nearby aircraft in range.</p>
+<p>If the display shows “Check Wi-Fi”, verify the password and use a 2.4 GHz network without a sign-in page. “No matches” means no aircraft match your filter yet. Allow time for route lookups or try All nearby aircraft. “Clear skies” means no nearby aircraft in range.</p>
 <p>Still running factory firmware? <a href="install.html">Install Sky Radar</a> first.</p></details>
 </div>
 <small>Airport data from <a href="https://ourairports.com/data/">OurAirports</a>. Address search by <a href="https://photon.komoot.io/">Photon</a> using © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</small>
@@ -145,9 +145,9 @@ function selected(){
   }
 }
 function showRule(){
-  const rule={ARR:'Only flights headed to this airport.',DEP:'Only flights leaving this airport.',
+  const rule={ARR:'Reported or estimated arrivals.',DEP:'Reported or estimated departures.',
     BOTH:'Flights starting or ending at this airport.',ALL:'Includes overflights and aircraft with unknown routes.'};
-  $('rule').textContent=rule[$('traffic').value]+($('traffic').value==='ALL'?'':' Flights stay hidden until a route is found.');
+  $('rule').textContent=rule[$('traffic').value]+($('traffic').value==='ALL'?'':' When routes are unknown, movement toward or away from the airport gives an estimated direction. Overflights can be misclassified.');
 }
 $('traffic').onchange=showRule;
 showRule();

@@ -1,6 +1,6 @@
 # Sky Radar
 
-Turn a **Waveshare ESP32-C6-LCD-1.47** into a standalone flight tracker. It highlights the nearest confirmed arrival within six nautical miles of **San Francisco International Airport (SFO)** by default. Choose another airport, an address, or coordinates over USB. After setup, the board just needs power and 2.4 GHz Wi-Fi.
+Turn a **Waveshare ESP32-C6-LCD-1.47** into a standalone flight tracker. It highlights the nearest reported or estimated arrival within six nautical miles of **San Francisco International Airport (SFO)** by default. Choose another airport, an address, or coordinates over USB. After setup, the board just needs power and 2.4 GHz Wi-Fi.
 
 No API keys, accounts or always-on computer are needed. The public aircraft feed is for **personal, noncommercial use**. Coverage and freshness vary. Use this display for curiosity only.
 
@@ -21,12 +21,14 @@ Already updated? Go straight to [settings](https://leofaoro.github.io/esp32-sky-
 
 | Filter | Aircraft shown within 6 nautical miles |
 | --- | --- |
-| Arrivals only (ARR) | Destination matches the selected airport. Default for airports. |
-| Departures only (DEP) | Origin matches the selected airport. |
-| Airport traffic (BOTH) | Either endpoint matches the airport. |
+| Arrivals only (ARR) | Destination matches the airport or an unresolved flight is moving closer. Default for airports. |
+| Departures only (DEP) | Origin matches the airport or an unresolved flight is moving away. |
+| Airport traffic (BOTH) | Both reported and estimated arrivals and departures. |
 | All nearby aircraft (ALL) | Includes overflights and unknown routes. Always used for addresses and coordinates. |
 
-The white aircraft, yellow markers and proximity LED follow the same filter. Airport filters rely on reported callsign routes, which can be incomplete or wrong. The board checks one uncached route per update, so a busy airport may take several updates to populate. **No matches** means no fresh matching flights have been identified yet. Choose **All nearby aircraft** to see traffic without waiting for routes.
+The board checks one uncached route per update. While a route is unknown, it compares three fresh positions from the same aircraft. Two consecutive distance changes in the same direction, each over 0.01 nautical miles and totaling at least 0.06 nautical miles, qualify as **Est. ARR** (closer) or **Est. DEP** (farther away). A reversal or a gap over ten seconds clears the estimate.
+
+Distance alone can misclassify overflights and turns. A reported route always takes priority, even if that removes the aircraft from the filter. **No matches** means no fresh aircraft currently qualify. Choose **All nearby aircraft** to skip filtering. [Update the firmware](https://leofaoro.github.io/esp32-sky-radar/install.html) to enable estimates with your existing settings.
 
 ### Need help?
 
@@ -40,7 +42,7 @@ The white aircraft, yellow markers and proximity LED follow the same filter. Air
 
 ## Reading the display
 
-The north-up radar shows rings at about 2, 4 and 6 nautical miles. White marks the nearest matching aircraft and yellow marks other matches. DIST NM measures horizontal distance from the chosen center. The display also shows callsign, aircraft type, route when available, altitude in feet, speed in knots, and heading or track in degrees.
+The north-up radar shows rings at about 2, 4 and 6 nautical miles. White marks the nearest match. Other aircraft are yellow, or turquoise when their direction is estimated. The proximity LED follows the highlighted aircraft. DIST NM measures horizontal distance from the chosen center. The display also shows callsign, aircraft type, route when available, altitude in feet, speed in knots, and heading or track in degrees.
 
 At airports with a weather station, the amber reading gives wind in knots. For example, `12g23` means 12 knots gusting to 23. A missing or expired report shows `--`. Address and coordinate modes omit wind. The LED is blue during connection, amber offline and off for clear skies. It brightens teal as aircraft approach and pulses green inside one nautical mile.
 

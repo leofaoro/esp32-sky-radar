@@ -10,6 +10,9 @@
 #include <math.h>
 #include "adsb_config.h"
 #include "settings.h"
+#include "motion.h"
+static DistanceHistory history;
+static Estimate f_estimate = Estimate::None;
 static Settings center;
 static char feedUrl[128];
 #include "wind.h"
@@ -72,6 +75,7 @@ struct Marker {
   uint8_t x;
   uint8_t y;
   int16_t heading;
+  bool estimated;
 };
 struct AdsbResult; // full definition below; display frame uses markers + selected fields via
                    // globals
@@ -338,7 +342,8 @@ static void drawMap(bool includeMarkers = true) {
       drawJetScaled(184 + g_displayMarkers[i].x, 4 + g_displayMarkers[i].y,
                     g_displayMarkers[i].heading, COL_BG, 0.25f);
       drawJetScaled(184 + g_displayMarkers[i].x, 4 + g_displayMarkers[i].y,
-                    g_displayMarkers[i].heading, COL_YELLOW, 0.20f);
+                    g_displayMarkers[i].heading,
+                    g_displayMarkers[i].estimated ? COL_TURQ : COL_YELLOW, 0.20f);
     }
   if (includeMarkers && f_hasPos && mapXY(f_lat, f_lon, &mx, &my)) {
     drawJetScaled(184 + mx, 4 + my, f_heading, COL_BG, 0.49f);
@@ -492,11 +497,14 @@ static void render() {
   else
     drawFit(12, 64, 181, &FreeSans9pt7b, COL_ICE, "Nearby aircraft", tmp, sizeof tmp);
   char route[24];
-  snprintf(route, sizeof route, "%s > %s", f_orig[0] && f_orig[0] != '?' ? f_orig : "---",
-           f_dest[0] && f_dest[0] != '?' ? f_dest : "---");
+  if (f_estimate != Estimate::None)
+    snprintf(route, sizeof route, "Est. %s", estimateName(f_estimate));
+  else
+    snprintf(route, sizeof route, "%s > %s", f_orig[0] && f_orig[0] != '?' ? f_orig : "---",
+             f_dest[0] && f_dest[0] != '?' ? f_dest : "---");
   drawFit(12, 89, textW,
           textWidth(&FreeSansBold12pt7b, route) > textW ? &FreeSansBold9pt7b : &FreeSansBold12pt7b,
-          COL_MINT, route, tmp, sizeof tmp);
+          f_estimate == Estimate::None ? COL_MINT : COL_TURQ, route, tmp, sizeof tmp);
   drawMap();
   // Bottom strip
   char a[24], s[24], r[24], h[8];
@@ -569,6 +577,7 @@ void loop() {
 
 // ---- Standalone ADS-B worker (one request at a time, main loop stays responsive) ----
 struct AdsbResult {
+  Estimate estimate;
   char status[12];
   char callsign[16];
   char airline[32];
@@ -597,6 +606,7 @@ struct Frame {
 struct Candidate {
   AdsbResult result;
   float seen;
+  uint32_t key;
 };
 static Candidate g_candidates[128];
 static int g_candidateCount = 0;
@@ -638,11 +648,11 @@ static void adsbSerialLine(char *line) {
       snprintf(degStr, sizeof degStr, "%03d", ((f_dirDeg % 360) + 360) % 360);
     else
       strcpy(degStr, "---");
-    Serial.printf("ROUTE callsign=%s orig=%s dest=%s type=%s degrees=%s\n",
-                  f_callsign[0] ? f_callsign : "---",
-                  f_orig[0] && f_orig[0] != '?' ? f_orig : "---",
-                  f_dest[0] && f_dest[0] != '?' ? f_dest : "---",
-                  f_dirValid ? (f_dirIsHeading ? "HDG" : "TRK") : "---", degStr);
+    Serial.printf(
+        "ROUTE callsign=%s orig=%s dest=%s type=%s degrees=%s estimate=%s\n",
+        f_callsign[0] ? f_callsign : "---", f_orig[0] && f_orig[0] != '?' ? f_orig : "---",
+        f_dest[0] && f_dest[0] != '?' ? f_dest : "---",
+        f_dirValid ? (f_dirIsHeading ? "HDG" : "TRK") : "---", degStr, estimateName(f_estimate));
     return;
   }
   if (!strcmp(line, "LED")) {
@@ -703,7 +713,8 @@ static void adsbSerialLine(char *line) {
   if (!strncmp(line, "STATUS", 6)) {
     const char *tlsErr = esp_err_to_name(g_lastHttpErr);
     Serial.printf(
-        "STATUS mode=%s wifi=%d ip=%s rssi=%d heap_free=%u heap_min=%u heap_largest=%u "
+        "STATUS mode=%s version=trend1 wifi=%d ip=%s rssi=%d heap_free=%u heap_min=%u "
+        "heap_largest=%u "
         "http_status=%d "
         "http_err=%d feed_ok=%lu last_result_age_ms=%lu lat=%.4f lon=%.4f tls=%s tls_code=%d "
         "tls_flags=%d tls_ret=%d epoch=%lld selected=%s distance_nm=%.1f creds=%d displayed=%d\n",
@@ -802,7 +813,7 @@ static void feedFinishObject() {
                : "?");
   snprintf(r.airline, sizeof r.airline, "%s", airline_from_callsign_net(r.callsign));
   if (g_candidateCount < 128)
-    g_candidates[g_candidateCount++] = {r, (float)seenV};
+    g_candidates[g_candidateCount++] = {r, (float)seenV, aircraftKey(hx)};
   cJSON_Delete(root);
 }
 static esp_err_t feedEvent(esp_http_client_event_t *e) {
@@ -1265,8 +1276,7 @@ static void adsbWorker(void *) {
       if (g_feed.nowMs <= 0 || g_feed.nowMs < 1700000000000LL || snapAge > 10.0) {
         strcpy(frame.plane.status, "OFFLINE");
       } else {
-        // Resolve one new route per poll. Do not block drawing confirmed traffic
-        // or briefly display an unverified aircraft while waiting for a lookup.
+        // Keep resolving routes even when a provisional direction is available.
         int bestIdx = -1, lookup = -1;
         bool visible[128] = {};
         for (int i = 0; i < g_candidateCount; i++) {
@@ -1279,7 +1289,12 @@ static void adsbWorker(void *) {
               (routeCachePending(plane.callsign) || !routeCacheFreshNegative(plane.callsign)) &&
               (lookup < 0 || plane.localDist < g_candidates[lookup].result.localDist))
             lookup = i;
-          if (!matchesTraffic(center, plane.orig, plane.dest))
+          Estimate trend = Estimate::None;
+          if (!known && center.traffic != Traffic::Nearby) {
+            int64_t positionMs = g_feed.nowMs - (int64_t)lroundf(candidate.seen * 1000.f);
+            trend = history.observe(candidate.key, positionMs, plane.localDist);
+          }
+          if (!selectTraffic(center, plane.orig, plane.dest, trend, plane.estimate))
             continue;
           visible[i] = true;
           if (bestIdx < 0 || plane.localDist < g_candidates[bestIdx].result.localDist)
@@ -1304,7 +1319,8 @@ static void adsbWorker(void *) {
             auto &plane = g_candidates[i].result;
             int mx, my;
             if (mapXY(plane.lat, plane.lon, &mx, &my))
-              frame.markers[frame.count++] = {(uint8_t)mx, (uint8_t)my, (int16_t)plane.heading};
+              frame.markers[frame.count++] = {(uint8_t)mx, (uint8_t)my, (int16_t)plane.heading,
+                                              plane.estimate != Estimate::None};
           }
         }
         if (center.traffic == Traffic::Nearby && lookup != bestIdx)
@@ -1393,6 +1409,7 @@ static void adsbDrain() {
   Frame fr;
   while (g_resultQ && xQueueReceive(g_resultQ, &fr, 0) == pdTRUE) {
     AdsbResult r = fr.plane;
+    f_estimate = r.estimate;
     strncpy(f_status, r.status, sizeof f_status - 1);
     if (!strcmp(r.status, "FLIGHT")) {
       strncpy(f_callsign, r.callsign, sizeof f_callsign - 1);

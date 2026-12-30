@@ -1,10 +1,51 @@
 #include <cassert>
 #include <string>
 #include "../Flight/settings.h"
+#include "../Flight/motion.h"
 #include "../Flight/adsb_config.h"
 #include "../Flight/wind.h"
 
+static void testMotion() {
+  DistanceHistory history;
+  constexpr auto none = Estimate::None, in = Estimate::Inbound, out = Estimate::Outbound;
+  assert(!strcmp(estimateName(in), "ARR") && !strcmp(estimateName(out), "DEP"));
+  const uint32_t a = aircraftKey("Abc123"), b = aircraftKey("def123");
+  assert(a && a == aircraftKey("abc123") && b && a != b);
+  assert(!aircraftKey(nullptr) && !aircraftKey("XYZ") && !aircraftKey("abcdefg"));
+  assert(history.observe(a, 1000, 5) == none);
+  assert(history.observe(b, 1000, 1) == none);
+  assert(history.observe(a, 3000, 4.9) == none);
+  assert(history.observe(b, 3000, 1.1) == none);
+  assert(history.observe(a, 3000, 4.8) == none);
+  assert(history.observe(a, 5000, 4.8) == in);
+  assert(history.observe(b, 5000, 1.2) == out);
+  assert(history.observe(a, 4000, 5) == none);
+  assert(history.observe(a, 7000, 4.9) == none);
+  assert(history.observe(a, 9000, 5) == out);
+  assert(history.observe(a, 21000, 5.2) == none);
+  assert(history.observe(a, 23000, 5.21) == none);
+  assert(history.observe(a, 25000, 5.22) == none);
+  assert(history.observe(0, 26000, 3) == none);
+  Settings s;
+  Estimate shown = none;
+  assert(selectTraffic(s, "", "", in, shown) && shown == in);
+  assert(!selectTraffic(s, "", "", out, shown) && shown == none);
+  assert(!selectTraffic(s, "SFO", "LAX", in, shown) && shown == none);
+  assert(selectTraffic(s, "YVR", "KSFO", out, shown) && shown == none);
+  s.traffic = Traffic::Departures;
+  assert(!selectTraffic(s, "", "", in, shown));
+  assert(selectTraffic(s, "", "", out, shown) && shown == out);
+  s.traffic = Traffic::Both;
+  assert(!selectTraffic(s, "", "", none, shown));
+  assert(selectTraffic(s, "", "", in, shown) && shown == in);
+  assert(selectTraffic(s, "", "", out, shown) && shown == out);
+  assert(!selectTraffic(s, "LAX", "OAK", in, shown) && shown == none);
+  s.traffic = Traffic::Nearby;
+  assert(selectTraffic(s, "", "", out, shown) && shown == none);
+}
+
 int main() {
+  testMotion();
   Settings s;
   auto apply = [&](std::string text) { return parseSettings(text.data(), s); };
   assert(!strcmp(s.label, "SFO") && !strcmp(s.station, "KSFO") && !s.ssid[0]);
