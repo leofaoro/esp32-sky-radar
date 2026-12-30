@@ -1,6 +1,6 @@
 # Sky Radar
 
-Turn a **Waveshare ESP32-C6-LCD-1.47** into a standalone flight tracker. It highlights the nearest airborne aircraft within six nautical miles of **San Francisco International Airport (SFO)** by default. Choose another airport, an address, or coordinates over USB. After setup, the board just needs power and 2.4 GHz Wi-Fi.
+Turn a **Waveshare ESP32-C6-LCD-1.47** into a standalone flight tracker. It highlights the nearest confirmed arrival within six nautical miles of **San Francisco International Airport (SFO)** by default. Choose another airport, an address, or coordinates over USB. After setup, the board just needs power and 2.4 GHz Wi-Fi.
 
 No API keys, accounts or always-on computer are needed. The public aircraft feed is for **personal, noncommercial use**. Coverage and freshness vary. Use this display for curiosity only.
 
@@ -10,10 +10,23 @@ You need the **Waveshare ESP32-C6-LCD-1.47**, a **USB data cable**, and desktop 
 
 1. **Connect** the board directly to your computer. Unplug any other ESP boards.
 2. **[Install Sky Radar](https://leofaoro.github.io/esp32-sky-radar/install.html)** if this is a new board. Installation replaces existing firmware. Choose the USB port and keep the board connected until verification finishes.
-3. **[Set location and Wi-Fi](https://leofaoro.github.io/esp32-sky-radar/#configure)**. Keep SFO, search by airport code (LHR or EGLL), find an address, or enter coordinates. Check the selected result. Enter a 2.4 GHz network and password or select an open network.
-4. **Save to tracker via USB**. Select the port again. Once the board restarts and shows a flight or **Clear skies**, you can close the browser and run it from USB power.
+3. **[Set location and Wi-Fi](https://leofaoro.github.io/esp32-sky-radar/#configure)**. Keep SFO, search by airport code (LHR or EGLL), find an address, or enter coordinates. Check the selected result and choose a flight filter. Enter a 2.4 GHz network and password or select an open network.
+4. **Save to tracker via USB**. Select the port again. Once the board restarts and shows a flight, **No matches** or **Clear skies**, you can close the browser and run it from USB power.
 
-Already installed? Go straight to [settings](https://leofaoro.github.io/esp32-sky-radar/#configure) to move the tracker or change Wi-Fi. Select your location each time you save. The page starts at SFO. Choose **Keep the network** if only the location is changing.
+**Upgrading from the original nearby-only firmware?** [Install the update](https://leofaoro.github.io/esp32-sky-radar/install.html) once. Your saved Sky Radar location and Wi-Fi carry over. Airports default to arrivals. Addresses and coordinates retain nearby mode.
+
+Already updated? Go straight to [settings](https://leofaoro.github.io/esp32-sky-radar/#configure) to move the tracker or change Wi-Fi. Select your location and filter each time you save. The page starts at SFO arrivals. Choose **Keep the network** if only the location is changing.
+
+### Which flights appear?
+
+| Filter | Aircraft shown within 6 nautical miles |
+| --- | --- |
+| Arrivals only (ARR) | Destination matches the selected airport. Default for airports. |
+| Departures only (DEP) | Origin matches the selected airport. |
+| Airport traffic (BOTH) | Either endpoint matches the airport. |
+| All nearby aircraft (ALL) | Includes overflights and unknown routes. Always used for addresses and coordinates. |
+
+The white aircraft, yellow markers and proximity LED follow the same filter. Airport filters rely on reported callsign routes, which can be incomplete or wrong. The board checks one uncached route per update, so a busy airport may take several updates to populate. **No matches** means no fresh matching flights have been identified yet. Choose **All nearby aircraft** to see traffic without waiting for routes.
 
 ### Need help?
 
@@ -27,7 +40,7 @@ Already installed? Go straight to [settings](https://leofaoro.github.io/esp32-sk
 
 ## Reading the display
 
-The north-up radar shows rings at about 2, 4 and 6 nautical miles. White marks the nearest aircraft and yellow marks other aircraft. DIST NM measures horizontal distance from the chosen center. The display also shows callsign, aircraft type, route when available, altitude in feet, speed in knots, and heading or track in degrees.
+The north-up radar shows rings at about 2, 4 and 6 nautical miles. White marks the nearest matching aircraft and yellow marks other matches. DIST NM measures horizontal distance from the chosen center. The display also shows callsign, aircraft type, route when available, altitude in feet, speed in knots, and heading or track in degrees.
 
 At airports with a weather station, the amber reading gives wind in knots. For example, `12g23` means 12 knots gusting to 23. A missing or expired report shows `--`. Address and coordinate modes omit wind. The LED is blue during connection, amber offline and off for clear skies. It brightens teal as aircraft approach and pulses green inside one nautical mile.
 

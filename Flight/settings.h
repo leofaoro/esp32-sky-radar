@@ -3,11 +3,53 @@
 #include <stdlib.h>
 #include <string.h>
 
-struct Settings {
+struct LegacySettings {
   double lat = 37.6213, lon = -122.3790;
   char label[5] = "SFO", station[5] = "KSFO";
   char ssid[33] = {}, pass[64] = {};
 };
+
+enum class Traffic : unsigned char { Arrivals, Departures, Both, Nearby };
+struct Settings : LegacySettings {
+  Traffic traffic = Traffic::Arrivals;
+};
+
+static bool isPoint(const LegacySettings &s) {
+  return !strncmp(s.label, "HOME", sizeof s.label) && !s.station[0];
+}
+static void upgrade(Settings &s, const LegacySettings &old) {
+  static_cast<LegacySettings &>(s) = old;
+  s.traffic = isPoint(old) ? Traffic::Nearby : Traffic::Arrivals;
+}
+static const char *modeName(Traffic mode) {
+  switch (mode) {
+  case Traffic::Arrivals:
+    return "ARR";
+  case Traffic::Departures:
+    return "DEP";
+  case Traffic::Both:
+    return "BOTH";
+  case Traffic::Nearby:
+    return "ALL";
+  }
+  return "";
+}
+static bool matchesAirport(const Settings &s, const char *code) {
+  return code[0] && (!strcmp(code, s.label) || !strcmp(code, s.station));
+}
+static bool matchesTraffic(const Settings &s, const char *origin, const char *destination) {
+  switch (s.traffic) {
+  case Traffic::Arrivals:
+    return matchesAirport(s, destination);
+  case Traffic::Departures:
+    return matchesAirport(s, origin);
+  case Traffic::Both:
+    return matchesAirport(s, origin) || matchesAirport(s, destination);
+  case Traffic::Nearby:
+    return true;
+  }
+  return false;
+}
 
 static bool validCodeField(const char *s, size_t minLength) {
   size_t n = strnlen(s, 5);
@@ -17,7 +59,8 @@ static bool validCodeField(const char *s, size_t minLength) {
 static bool validSettings(const Settings &s) {
   return isfinite(s.lat) && fabs(s.lat) <= 90 && isfinite(s.lon) && fabs(s.lon) <= 180 &&
          validCodeField(s.label, 3) && (!s.station[0] || validCodeField(s.station, 4)) &&
-         s.ssid[0] && strnlen(s.ssid, 33) <= 32 && strnlen(s.pass, 64) <= 63 &&
+         modeName(s.traffic)[0] && (!isPoint(s) || s.traffic == Traffic::Nearby) && s.ssid[0] &&
+         strnlen(s.ssid, 33) <= 32 && strnlen(s.pass, 64) <= 63 &&
          (!s.pass[0] || strlen(s.pass) >= 8);
 }
 
@@ -35,13 +78,13 @@ static bool decodeField(const char *hex, char *out, size_t size) {
   return true;
 }
 
-// SET lat lon label station|- [hexSSID hexPassword|-]. Keep existing Wi-Fi if omitted.
+// SET lat lon label station|- mode [hexSSID hexPassword|-]. Keep existing Wi-Fi if omitted.
 static bool parseSettings(char *args, Settings &current) {
-  char *parts[7], *state = nullptr;
+  char *parts[8], *state = nullptr;
   int count = 0;
-  for (char *p = strtok_r(args, " ", &state); p && count < 7; p = strtok_r(nullptr, " ", &state))
+  for (char *p = strtok_r(args, " ", &state); p && count < 8; p = strtok_r(nullptr, " ", &state))
     parts[count++] = p;
-  if (count != 4 && count != 6)
+  if (count != 5 && count != 7)
     return false;
   Settings next = current;
   char *end;
@@ -58,12 +101,22 @@ static bool parseSettings(char *args, Settings &current) {
     strcpy(next.station, parts[3]);
   else
     return false;
-  if (count == 6) {
-    if (!decodeField(parts[4], next.ssid, sizeof next.ssid))
+  if (!strcmp(parts[4], "ARR"))
+    next.traffic = Traffic::Arrivals;
+  else if (!strcmp(parts[4], "DEP"))
+    next.traffic = Traffic::Departures;
+  else if (!strcmp(parts[4], "BOTH"))
+    next.traffic = Traffic::Both;
+  else if (!strcmp(parts[4], "ALL"))
+    next.traffic = Traffic::Nearby;
+  else
+    return false;
+  if (count == 7) {
+    if (!decodeField(parts[5], next.ssid, sizeof next.ssid))
       return false;
-    if (!strcmp(parts[5], "-"))
+    if (!strcmp(parts[6], "-"))
       memset(next.pass, 0, sizeof next.pass);
-    else if (!decodeField(parts[5], next.pass, sizeof next.pass))
+    else if (!decodeField(parts[6], next.pass, sizeof next.pass))
       return false;
   }
   if (!validSettings(next))

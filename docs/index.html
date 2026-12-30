@@ -21,7 +21,7 @@ input[type=checkbox]{width:auto;accent-color:#69e6c2}button{cursor:pointer;font-
 <path d="M2 32H62M32 2V62" opacity=".45"/><path d="M32 32L52 10A30 30 0 0 1 62 32Z" fill="#6be5c4" opacity=".22"/><circle cx="48" cy="20" r="3" fill="#ffcf73" stroke="none"/></svg>
 <div><small>ESP32-C6 &nbsp; / &nbsp; USB SETUP</small><h1>Sky Radar</h1></div></header>
 <div id="start">
-<p>Track aircraft near any airport or address with a <b>Waveshare ESP32-C6-LCD-1.47</b>.</p>
+<p>Track arrivals, departures or nearby aircraft with a <b>Waveshare ESP32-C6-LCD-1.47</b>.</p>
 <section>
 <h2>Setting up a new board?</h2>
 <p>On Mac or Windows, open this page in Chrome or Edge. Plug in a USB data cable. You can install the firmware and set up Wi-Fi right here.</p>
@@ -29,7 +29,7 @@ input[type=checkbox]{width:auto;accent-color:#69e6c2}button{cursor:pointer;font-
 </section>
 <section>
 <h2>Already installed?</h2>
-<p>If your screen shows “Set up tracker”, a radar or “Check Wi-Fi”, go straight to settings.</p>
+<p>If your screen shows “Set up tracker”, a radar or “Check Wi-Fi”, go straight to settings. For older firmware, <a href="install.html">update first</a> to enable flight filters.</p>
 <a href="#configure">Set location and Wi-Fi →</a>
 </section>
 <small><a href="https://github.com/leofaoro/esp32-sky-radar">Hardware, source and manual installation</a></small>
@@ -53,8 +53,19 @@ input[type=checkbox]{width:auto;accent-color:#69e6c2}button{cursor:pointer;font-
 <label for="lat">Latitude (−90 to 90)</label><input id="lat" type="number" step="any">
 <label for="lon">Longitude (−180 to 180)</label><input id="lon" type="number" step="any">
 </div>
+<div id="trafficOptions">
+<label for="traffic">Which flights should appear?</label>
+<select id="traffic">
+<option value="ARR" selected>Arrivals only</option>
+<option value="DEP">Departures only</option>
+<option value="BOTH">Airport traffic · arrivals and departures</option>
+<option value="ALL">All nearby aircraft</option>
+</select>
+<small id="rule" aria-live="polite"></small>
+</div>
+<small id="nearby" hidden>Addresses and coordinates show all nearby aircraft.</small>
 <p id="summary" aria-live="polite"></p>
-<small>Choose your location each time you save. The default is SFO. The board shares the selected coordinates with adsb.fi for flight data.</small>
+<small>Choose the location and filter each time you save. The default is SFO arrivals. The board shares the selected coordinates with adsb.fi for flight data.</small>
 </section>
 <section>
 <h2>Wi-Fi</h2>
@@ -68,9 +79,10 @@ input[type=checkbox]{width:auto;accent-color:#69e6c2}button{cursor:pointer;font-
 </section>
 <button id="save">Save to tracker via USB</button>
 <p role="status" id="status"></p>
+<p id="upgrade" hidden><a href="install.html">Update Sky Radar</a> and return here to select a filter. Your saved network is kept.</p>
 <details id="tips"><summary>Having trouble connecting?</summary>
 <p>Use a USB data cable and desktop Chrome or Edge. On Mac, allow the USB accessory when prompted. On Windows, look in Device Manager under Ports (COM &amp; LPT). Close other serial apps, reconnect the board and retry.</p>
-<p>If the display shows “Check Wi-Fi”, verify the password and use a 2.4 GHz network without a sign-in page. “Clear skies” means the tracker is working and no nearby aircraft match.</p>
+<p>If the display shows “Check Wi-Fi”, verify the password and use a 2.4 GHz network without a sign-in page. “No matches” means no confirmed routes match your filter yet. Allow time for route lookups or try All nearby aircraft. “Clear skies” means no nearby aircraft in range.</p>
 <p>Still running factory firmware? <a href="install.html">Install Sky Radar</a> first.</p></details>
 </div>
 <small>Airport data from <a href="https://ourairports.com/data/">OurAirports</a>. Address search by <a href="https://photon.komoot.io/">Photon</a> using © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</small>
@@ -100,7 +112,7 @@ function airports(csv,code){
     const values=csvRow(line), field=k=>values[keys.indexOf(k)]||'';
     if(field('type')==='closed'||![field('iata_code'),field('icao_code'),field('ident')].includes(code))continue;
     const station=field('icao_code');
-    found.push({name:field('name')+' · '+field('iso_country'),label:code,
+    found.push({name:field('name')+' · '+field('iso_country'),label:/^[A-Z0-9]{3}$/.test(field('iata_code'))?field('iata_code'):code,
       station:/^[A-Z0-9]{4}$/.test(station)?station:'-',lat:parseFloat(field('latitude_deg')),lon:parseFloat(field('longitude_deg'))});
   }
   return found;
@@ -116,7 +128,9 @@ const bytes=s=>new TextEncoder().encode(s);
 const hex=s=>Array.from(bytes(s),b=>b.toString(16).padStart(2,'0')).join('');
 function command(p,keep,ssid,pass,open){
   if(!valid(p))throw Error('Choose a location or enter valid coordinates.');
-  let line=['SET',p.lat.toFixed(6),p.lon.toFixed(6),p.label,p.station].join(' ');
+  const traffic=p.label==='HOME' && p.station==='-'?'ALL':$('traffic').value;
+  if(!['ARR','DEP','BOTH','ALL'].includes(traffic))throw Error('Choose a flight type.');
+  let line=['SET',p.lat.toFixed(6),p.lon.toFixed(6),p.label,p.station,traffic].join(' ');
   if(keep)return line;
   if(!ssid||bytes(ssid).length>32)throw Error('Network name must be 1–32 bytes.');
   if(!open && (bytes(pass).length<8||bytes(pass).length>63))throw Error('Use an 8–63 byte Wi-Fi password or select open network.');
@@ -130,6 +144,13 @@ function selected(){
     default:return matches[$('choice').selectedIndex];
   }
 }
+function showRule(){
+  const rule={ARR:'Only flights headed to this airport.',DEP:'Only flights leaving this airport.',
+    BOTH:'Flights starting or ending at this airport.',ALL:'Includes overflights and aircraft with unknown routes.'};
+  $('rule').textContent=rule[$('traffic').value]+($('traffic').value==='ALL'?'':' Flights stay hidden until a route is found.');
+}
+$('traffic').onchange=showRule;
+showRule();
 function summarize(){
   const p=selected();
   $('summary').textContent=valid(p)?[p.name||p.label,p.lat.toFixed(5),p.lon.toFixed(5)].join(' · '):'';
@@ -139,6 +160,10 @@ function clearResults(){
 }
 $('mode').onchange=()=>{
   const mode=$('mode').value, airport=mode==='airport';
+  $('trafficOptions').hidden=mode!=='sfo'&&!airport;
+  $('nearby').hidden=!$('trafficOptions').hidden;
+  $('traffic').value=$('trafficOptions').hidden?'ALL':'ARR';
+  showRule();
   $('search').hidden=!airport&&mode!=='address'; $('coords').hidden=mode!=='coords';
   $('query').value=''; $('prompt').textContent=airport?'IATA or ICAO code, e.g. LHR or EGLL':'Street, city and country';
   $('privacy').textContent=airport?'Downloads the worldwide OurAirports directory once per page.':'Search sends this text to Photon. Use coordinates to skip the lookup.';
@@ -190,8 +215,12 @@ async function configure(line,keep){
     }finally{clearTimeout(timer)}
   }
   try{
-    const state=await exchange('HELLO',/^SKY1 (READY|NEW)$/);
-    if(keep&&state==='SKY1 NEW')throw Error('Enter Wi-Fi details for first setup.');
+    const state=await exchange('HELLO',/^SKY[12] (READY|NEW)$/);
+    if(state.startsWith('SKY1')){
+      $('upgrade').hidden=false;
+      throw Error('This board needs a firmware update for flight filters. No settings were sent.');
+    }
+    if(keep&&state==='SKY2 NEW')throw Error('Enter Wi-Fi details for first setup.');
     if(await exchange(line,/^SET (OK|ERR)$/)!=='SET OK')throw Error('Settings rejected. Check the location and network.');
   }finally{
     await reader.cancel().catch(()=>{});reader.releaseLock();writer.releaseLock();
@@ -206,7 +235,7 @@ $('save').onclick=async()=>{
     $('status').textContent='Select the tracker USB port. Waiting for confirmation…';
     await configure(line,keep);
     $('pass').value='';
-    $('status').textContent='Saved! Wait for a flight or “Clear skies” on the display. Then you can close this page and use USB power anywhere on this Wi-Fi network.';
+    $('status').textContent='Saved! Wait for the radar to appear. “No matches” is normal while checking routes. Then you can close this page and use USB power anywhere on this Wi-Fi network.';
   }catch(e){
     const errors={NotFoundError:'No port selected. Click Save to choose the tracker.',NetworkError:'Could not open the port. Close other serial apps and reconnect the board.',SecurityError:'USB access was blocked. Allow serial access in your browser.'};
     $('status').textContent=errors[e.name]||e.message;

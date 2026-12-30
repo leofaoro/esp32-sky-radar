@@ -451,13 +451,18 @@ static void render() {
     drawMap(false);
     char tmp[48];
     bool offline = !strcmp(f_status, "OFFLINE");
-    drawFit(12, 28, 160, &FreeSansBold12pt7b, COL_WHITE, offline ? "Offline" : "Clear skies", tmp,
-            sizeof tmp);
+    drawFit(12, 28, 160, &FreeSansBold12pt7b, COL_WHITE,
+            offline ? "Offline"
+                    : (center.traffic == Traffic::Nearby ? "Clear skies" : "No matches"),
+            tmp, sizeof tmp);
     drawFit(12, 62, 160, &FreeSans9pt7b, COL_ICE,
             g_wifiSetupNeeded
                 ? "Wi-Fi setup"
                 : (offline ? (WiFi.status() != WL_CONNECTED ? "Check Wi-Fi" : "Reconnecting...")
-                           : "Scanning..."),
+                           : (center.traffic == Traffic::Arrivals     ? "Arrivals"
+                              : center.traffic == Traffic::Departures ? "Departures"
+                              : center.traffic == Traffic::Both       ? "Airport traffic"
+                                                                      : "Scanning...")),
             tmp, sizeof tmp);
     drawStrip("---", "---", "---", "---", false);
     flushCanvas();
@@ -475,7 +480,7 @@ static void render() {
   decodeUnderscores(ty);
   const int textW = 166;
   canvas.fillCircle(18, 18, 4, COL_MINT);
-  const char *mode = "LIVE";
+  const char *mode = modeName(center.traffic);
   char tmp[48];
   drawFit(26, 10, 70, &FreeSansBold9pt7b, COL_MINT, mode, tmp, sizeof tmp);
   int modeW = textWidth(&FreeSansBold9pt7b, mode);
@@ -665,7 +670,7 @@ static void adsbSerialLine(char *line) {
     return;
   }
   if (!strcmp(line, "HELLO")) {
-    Serial.println(g_haveCreds ? "SKY1 READY" : "SKY1 NEW");
+    Serial.println(g_haveCreds ? "SKY2 READY" : "SKY2 NEW");
     return;
   }
   if (!strncmp(line, "SET ", 4) || !strcmp(line, "RESET SETTINGS")) {
@@ -681,7 +686,9 @@ static void adsbSerialLine(char *line) {
       return;
     }
     bool saved =
-        reset ? prefs.clear() : prefs.putBytes("config1", &next, sizeof next) == sizeof next;
+        reset ? prefs.clear() : prefs.putBytes("config2", &next, sizeof next) == sizeof next;
+    if (saved && !reset && prefs.isKey("config1"))
+      prefs.remove("config1");
     prefs.end();
     if (!saved) {
       Serial.println("SET ERR");
@@ -696,11 +703,13 @@ static void adsbSerialLine(char *line) {
   if (!strncmp(line, "STATUS", 6)) {
     const char *tlsErr = esp_err_to_name(g_lastHttpErr);
     Serial.printf(
-        "STATUS wifi=%d ip=%s rssi=%d heap_free=%u heap_min=%u heap_largest=%u http_status=%d "
+        "STATUS mode=%s wifi=%d ip=%s rssi=%d heap_free=%u heap_min=%u heap_largest=%u "
+        "http_status=%d "
         "http_err=%d feed_ok=%lu last_result_age_ms=%lu lat=%.4f lon=%.4f tls=%s tls_code=%d "
         "tls_flags=%d tls_ret=%d epoch=%lld selected=%s distance_nm=%.1f creds=%d displayed=%d\n",
-        (int)WiFi.status(), WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "-",
-        WiFi.RSSI(), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(),
+        modeName(center.traffic), (int)WiFi.status(),
+        WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "-", WiFi.RSSI(),
+        (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap(),
         (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT), g_lastHttpStatus,
         g_lastHttpErr, g_feedSuccessCount, g_lastResultMs ? millis() - g_lastResultMs : 0UL,
         g_lastLat, g_lastLon, tlsErr, tlsCode, tlsFlags, tlsRet, (long long)time(nullptr),
@@ -937,7 +946,7 @@ struct RouteCacheEntry {
   bool pending;
   uint32_t ms;
 };
-static RouteCacheEntry g_routeCache[16];
+static RouteCacheEntry g_routeCache[128];
 static int g_routeCacheNext = 0;
 static RouteCacheEntry *routeCacheFind(const char *cs) {
   for (auto &e : g_routeCache)
@@ -949,7 +958,7 @@ static void routeCacheStore(const char *cs, const char *o, const char *d, bool h
   RouteCacheEntry *e = routeCacheFind(cs);
   if (!e) {
     e = &g_routeCache[g_routeCacheNext];
-    g_routeCacheNext = (g_routeCacheNext + 1) % 16;
+    g_routeCacheNext = (g_routeCacheNext + 1) % 128;
   }
   snprintf(e->cs, sizeof e->cs, "%s", cs);
   snprintf(e->o, sizeof e->o, "%s", o);
@@ -1000,6 +1009,14 @@ static void extractCode(cJSON *node, char *out) {
   out[0] = 0;
   if (!node)
     return;
+  // Legacy selections may have only the ICAO identifier. Match either alias
+  // before preferring the shorter IATA code for the display.
+  for (const char *key : {"iata", "iata_code", "icao", "icao_code"}) {
+    if (matchesAirport(center, jsonStr(node, key))) {
+      snprintf(out, 8, "%s", center.label);
+      return;
+    }
+  }
   const char *v = "";
   for (const char *k : {"iata", "iata_code", "icao", "icao_code"}) {
     v = jsonStr(node, k);
@@ -1242,64 +1259,68 @@ static void adsbWorker(void *) {
     Frame frame{};
     strcpy(frame.plane.status, "WAITING");
     if (err == ESP_OK && code == 200) {
+      const char *lookupCallsign = nullptr;
       int64_t snapMs = (int64_t)time(nullptr) * 1000LL;
       double snapAge = (g_feed.nowMs > 0) ? (double)(snapMs - g_feed.nowMs) / 1000.0 : 1e9;
       if (g_feed.nowMs <= 0 || g_feed.nowMs < 1700000000000LL || snapAge > 10.0) {
         strcpy(frame.plane.status, "OFFLINE");
       } else {
-        int bestIdx = -1;
+        // Resolve one new route per poll. Do not block drawing confirmed traffic
+        // or briefly display an unverified aircraft while waiting for a lookup.
+        int bestIdx = -1, lookup = -1;
+        bool visible[128] = {};
         for (int i = 0; i < g_candidateCount; i++) {
-          float combined = g_candidates[i].seen + (float)snapAge;
-          if (combined > 10.0f)
+          auto &candidate = g_candidates[i];
+          auto &plane = candidate.result;
+          if (candidate.seen + snapAge > 10.0)
             continue;
-          if (bestIdx < 0 ||
-              g_candidates[i].result.localDist < g_candidates[bestIdx].result.localDist)
+          const bool known = routeCacheLookup(plane.callsign, plane.orig, plane.dest);
+          if (!known && plane.callsign[0] &&
+              (routeCachePending(plane.callsign) || !routeCacheFreshNegative(plane.callsign)) &&
+              (lookup < 0 || plane.localDist < g_candidates[lookup].result.localDist))
+            lookup = i;
+          if (!matchesTraffic(center, plane.orig, plane.dest))
+            continue;
+          visible[i] = true;
+          if (bestIdx < 0 || plane.localDist < g_candidates[bestIdx].result.localDist)
             bestIdx = i;
         }
         if (bestIdx < 0) {
           strcpy(frame.plane.status, "NOPLANES");
+          g_lastSelected[0] = 0;
+          g_lastDistance = -1;
         } else {
-          AdsbResult out = g_candidates[bestIdx].result;
+          auto &out = frame.plane;
+          out = g_candidates[bestIdx].result;
           out.age = (int)lroundf(g_candidates[bestIdx].seen + (float)snapAge);
           strcpy(out.status, "FLIGHT");
           strcpy(g_lastSelected, out.callsign);
           g_lastDistance = out.localDist;
           g_lastLat = out.lat;
           g_lastLon = out.lon;
-          frame.plane = out;
           for (int i = 0; i < g_candidateCount && frame.count < 128; i++) {
-            if (i == bestIdx)
+            if (!visible[i] || i == bestIdx)
               continue;
-            float combined = g_candidates[i].seen + (float)snapAge;
-            if (combined > 10.0f)
-              continue;
+            auto &plane = g_candidates[i].result;
             int mx, my;
-            if (!mapXY(g_candidates[i].result.lat, g_candidates[i].result.lon, &mx, &my))
-              continue;
-            frame.markers[frame.count++] = {(uint8_t)mx, (uint8_t)my,
-                                            (int16_t)g_candidates[i].result.heading};
-          }
-          char o[8], d[8];
-          if (routeCacheLookup(out.callsign, o, d)) {
-            strcpy(frame.plane.orig, o);
-            strcpy(frame.plane.dest, d);
-          } else if (out.callsign[0] &&
-                     (routeCachePending(out.callsign) || !routeCacheFreshNegative(out.callsign))) {
-            // First frame immediately, before any network lookup; never reuse a previous route.
-            frame.plane.orig[0] = 0;
-            frame.plane.dest[0] = 0;
-            xQueueSend(g_resultQ, &frame, 0);
-            bool found = routeCachePending(out.callsign) ? fetchRouteHexdb(out.callsign, o, d)
-                                                         : fetchRoutePrimary(out.callsign, o, d);
-            if (found) {
-              strcpy(frame.plane.orig, o);
-              strcpy(frame.plane.dest, d);
-            }
+            if (mapXY(plane.lat, plane.lon, &mx, &my))
+              frame.markers[frame.count++] = {(uint8_t)mx, (uint8_t)my, (int16_t)plane.heading};
           }
         }
+        if (center.traffic == Traffic::Nearby && lookup != bestIdx)
+          lookup = -1;
+        if (lookup >= 0)
+          lookupCallsign = g_candidates[lookup].result.callsign;
       }
-      if (g_resultQ && millis() - g_lastResultMs < 4000UL)
+      if (g_resultQ)
         xQueueSend(g_resultQ, &frame, 0);
+      if (lookupCallsign) {
+        char o[8], d[8];
+        if (routeCachePending(lookupCallsign))
+          fetchRouteHexdb(lookupCallsign, o, d);
+        else
+          fetchRoutePrimary(lookupCallsign, o, d);
+      }
       windPrimed = true;
       backoffMs = 2000;
     } else if (!g_haveFeedOk || millis() - g_lastFeedOkMs > 8000UL) {
@@ -1332,10 +1353,20 @@ static void adsbStart() {
   Preferences prefs;
   Settings saved;
   if (prefs.begin("sky", true)) {
-    if (prefs.getBytesLength("config1") == sizeof saved &&
-        prefs.getBytes("config1", &saved, sizeof saved) == sizeof saved && validSettings(saved)) {
+    if (prefs.getBytesLength("config2") == sizeof saved &&
+        prefs.getBytes("config2", &saved, sizeof saved) == sizeof saved && validSettings(saved)) {
       center = saved;
       g_haveCreds = true;
+    } else {
+      LegacySettings previous;
+      if (prefs.getBytesLength("config1") == sizeof previous &&
+          prefs.getBytes("config1", &previous, sizeof previous) == sizeof previous) {
+        upgrade(saved, previous);
+        if (validSettings(saved)) {
+          center = saved;
+          g_haveCreds = true;
+        }
+      }
     }
     prefs.end();
   }
