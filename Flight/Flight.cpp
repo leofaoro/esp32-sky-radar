@@ -485,7 +485,7 @@ static void render() {
   decodeUnderscores(ty);
   const int textW = 166;
   canvas.fillCircle(18, 18, 4, COL_MINT);
-  const char *mode = modeName(center.traffic);
+  const char *mode = flightLabel(center, f_orig, f_dest, f_estimate);
   char tmp[48];
   drawFit(26, 10, 70, &FreeSansBold9pt7b, COL_MINT, mode, tmp, sizeof tmp);
   int modeW = textWidth(&FreeSansBold9pt7b, mode);
@@ -649,10 +649,11 @@ static void adsbSerialLine(char *line) {
     else
       strcpy(degStr, "---");
     Serial.printf(
-        "ROUTE callsign=%s orig=%s dest=%s type=%s degrees=%s estimate=%s\n",
+        "ROUTE callsign=%s orig=%s dest=%s type=%s degrees=%s estimate=%s label=%s\n",
         f_callsign[0] ? f_callsign : "---", f_orig[0] && f_orig[0] != '?' ? f_orig : "---",
         f_dest[0] && f_dest[0] != '?' ? f_dest : "---",
-        f_dirValid ? (f_dirIsHeading ? "HDG" : "TRK") : "---", degStr, estimateName(f_estimate));
+        f_dirValid ? (f_dirIsHeading ? "HDG" : "TRK") : "---", degStr, estimateName(f_estimate),
+        !strcmp(f_status, "FLIGHT") ? flightLabel(center, f_orig, f_dest, f_estimate) : "---");
     return;
   }
   if (!strcmp(line, "LED")) {

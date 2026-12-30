@@ -8,6 +8,20 @@ static const char *estimateName(Estimate value) {
   return value == Estimate::Inbound ? "ARR" : value == Estimate::Outbound ? "DEP" : "none";
 }
 
+// In airport traffic mode the badge describes the aircraft, not the filter.
+static const char *flightLabel(const Settings &s, const char *origin, const char *destination,
+                               Estimate estimate) {
+  if (s.traffic != Traffic::Both)
+    return modeName(s.traffic);
+  if (!origin[0] && !destination[0])
+    return estimate == Estimate::None ? "---" : estimateName(estimate);
+  const bool arriving = matchesAirport(s, destination);
+  const bool departing = matchesAirport(s, origin);
+  if (arriving == departing)
+    return "---";
+  return arriving ? "ARR" : "DEP";
+}
+
 // Use the transponder address rather than the displayed flight number for continuity.
 static uint32_t aircraftKey(const char *hex) {
   if (!hex || strlen(hex) != 6 || strspn(hex, "0123456789abcdefABCDEF") != 6)

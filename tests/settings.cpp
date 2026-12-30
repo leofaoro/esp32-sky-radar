@@ -5,6 +5,33 @@
 #include "../Flight/adsb_config.h"
 #include "../Flight/wind.h"
 
+static void testFlightLabel() {
+  Settings s;
+  s.traffic = Traffic::Both;
+  auto check = [&](const char *origin, const char *destination, Estimate estimate, const char *label) {
+    assert(!strcmp(flightLabel(s, origin, destination, estimate), label));
+  };
+  check("MFR", "SFO", Estimate::None, "ARR");
+  check("KSFO", "LHR", Estimate::None, "DEP");
+  check("SFO", "SEA", Estimate::Inbound, "DEP");
+  check("", "", Estimate::Inbound, "ARR");
+  check("", "", Estimate::Outbound, "DEP");
+  check("", "", Estimate::None, "---");
+  check("SFO", "KSFO", Estimate::None, "---");
+  check("LAX", "OAK", Estimate::None, "---");
+  assert(!strcmp(modeName(s.traffic), "BOTH"));
+  strcpy(s.label, "LHR");
+  strcpy(s.station, "EGLL");
+  check("SFO", "EGLL", Estimate::None, "ARR");
+  check("LHR", "SFO", Estimate::None, "DEP");
+  s.traffic = Traffic::Nearby;
+  check("LHR", "SFO", Estimate::None, "ALL");
+  s.traffic = Traffic::Arrivals;
+  check("SFO", "LHR", Estimate::None, "ARR");
+  s.traffic = Traffic::Departures;
+  check("LHR", "SFO", Estimate::None, "DEP");
+}
+
 static void testMotion() {
   DistanceHistory history;
   constexpr auto none = Estimate::None, in = Estimate::Inbound, out = Estimate::Outbound;
@@ -45,6 +72,7 @@ static void testMotion() {
 }
 
 int main() {
+  testFlightLabel();
   testMotion();
   Settings s;
   auto apply = [&](std::string text) { return parseSettings(text.data(), s); };

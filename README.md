@@ -42,6 +42,8 @@ Distance alone can misclassify overflights and turns. A reported route always ta
 
 ## Reading the display
 
+With **Airport traffic** selected, the badge beside the aircraft type reads **ARR** for an arrival or **DEP** for a departure. The route line marks estimates with **Est.** and the badge shows **---** if direction is ambiguous. The saved filter stays **BOTH**.
+
 The north-up radar shows rings at about 2, 4 and 6 nautical miles. White marks the nearest match. Other aircraft are yellow, or turquoise when their direction is estimated. The proximity LED follows the highlighted aircraft. DIST NM measures horizontal distance from the chosen center. The display also shows callsign, aircraft type, route when available, altitude in feet, speed in knots, and heading or track in degrees.
 
 At airports with a weather station, the amber reading gives wind in knots. For example, `12g23` means 12 knots gusting to 23. A missing or expired report shows `--`. Address and coordinate modes omit wind. The LED is blue during connection, amber offline and off for clear skies. It brightens teal as aircraft approach and pulses green inside one nautical mile.
