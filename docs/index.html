@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://davidmegginson.github.io https://photon.komoot.io; form-action 'none'; base-uri 'none'">
+<title>Sky Radar · USB setup</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#071a24;color:#f3faff;font:16px/1.5 system-ui,sans-serif}
+main{max-width:620px;margin:5vh auto;padding:20px}header{display:flex;align-items:center;gap:16px}
+svg{width:64px;flex:none}h1{font-size:34px;letter-spacing:-1px;margin:0}h2{font-size:19px;margin:0 0 14px}
+small,p{color:#b5cbd4;font-size:14px}small{display:block}a{color:#78ebce}
+section{background:#102c39;border:1px solid #284754;border-radius:18px;padding:22px;margin:18px 0}
+label{display:block;font-size:14px;margin:12px 0 5px}input,select,button{font:inherit;padding:12px;border-radius:9px;border:1px solid #486370;background:#081f2a;color:inherit;width:100%;min-width:0}
+input[type=checkbox]{width:auto;accent-color:#69e6c2}button{cursor:pointer;font-weight:650;background:#69e6c2;color:#06232a;border:0}button:hover{background:#a0ffe4}button:disabled{opacity:.6}
+.row{display:flex;gap:8px}.row button{width:auto}#status{color:#91f0d7;overflow-wrap:anywhere}
+:focus-visible{outline:2px solid #ffcf73;outline-offset:3px}#choice{white-space:normal}#summary{margin-bottom:0;color:#93ead9}
+</style>
+<main>
+<header><svg viewBox="0 0 64 64" fill="none" stroke="#6be5c4" aria-hidden="true">
+<circle cx="32" cy="32" r="30"/><circle cx="32" cy="32" r="19"/><circle cx="32" cy="32" r="8"/>
+<path d="M2 32H62M32 2V62" opacity=".45"/><path d="M32 32L52 10A30 30 0 0 1 62 32Z" fill="#6be5c4" opacity=".22"/><circle cx="48" cy="20" r="3" fill="#ffcf73" stroke="none"/></svg>
+<div><small>ESP32-C6 &nbsp; / &nbsp; USB SETUP</small><h1>Sky Radar</h1></div></header>
+<p>Connect a flashed tracker with a USB data cable. Close Serial Monitor and use desktop Chrome or Edge.</p>
+<section>
+<h2>01 &nbsp; Tracking center</h2>
+<label for="mode">Track aircraft within 6 nautical miles of</label>
+<select id="mode"><option value="sfo">SFO · San Francisco International</option><option value="airport">Another airport</option><option value="address">An address or landmark</option><option value="coords">Coordinates</option></select>
+<div id="search" hidden>
+<label for="query" id="prompt"></label>
+<div class="row"><input id="query" autocomplete="off"><button id="find">Search</button></div>
+<p id="privacy"></p>
+<label id="results" hidden>Choose a result<select id="choice"></select></label>
+</div>
+<div id="coords" hidden>
+<label for="lat">Latitude (−90 to 90)</label><input id="lat" type="number" step="any">
+<label for="lon">Longitude (−180 to 180)</label><input id="lon" type="number" step="any">
+</div>
+<p id="summary" aria-live="polite"></p>
+<small>The board shares the selected coordinates with adsb.fi for flight data.</small>
+</section>
+<section>
+<h2>02 &nbsp; Wi-Fi</h2>
+<label><input type="checkbox" id="keep"> Keep the network already saved on this board</label>
+<div id="network">
+<label for="ssid">2.4 GHz network name</label><input id="ssid" autocomplete="off" spellcheck="false">
+<label for="pass">Password</label><input id="pass" type="password" autocomplete="new-password">
+<label><input type="checkbox" id="open"> This is an open network</label>
+</div>
+<small>Wi-Fi details go only over USB. The board stores them unencrypted in flash.</small>
+</section>
+<button id="save">Connect &amp; save to tracker</button>
+<p role="status" id="status"></p>
+<small>Airport data from <a href="https://ourairports.com/data/">OurAirports</a>. Address search by <a href="https://photon.komoot.io/">Photon</a> using © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</small>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const airportURL='https://davidmegginson.github.io/ourairports-data/airports.csv';
+function csvRow(line){
+  const fields=[];
+  let value='',quoted=false;
+  for(let i=0;i<line.length;i++){
+    const c=line[i];
+    if(c==='"'){
+      if(quoted && line[i+1]==='"'){value+='"';i++}
+      else quoted=!quoted;
+    }else if(c===','&&!quoted){fields.push(value);value=''}
+    else value+=c;
+  }
+  return [...fields,value];
+}
+function airports(csv,code){
+  if(!/^[A-Z0-9]{3,4}$/.test(code))throw Error('Enter a three or four character airport code.');
+  const lines=csv.split(/\r?\n/), keys=csvRow(lines.shift()), found=[];
+  for(const line of lines){
+    if(!line.includes(code))continue;
+    const values=csvRow(line), field=k=>values[keys.indexOf(k)]||'';
+    if(field('type')==='closed'||![field('iata_code'),field('icao_code'),field('ident')].includes(code))continue;
+    const station=field('icao_code');
+    found.push({name:field('name')+' · '+field('iso_country'),label:code,
+      station:/^[A-Z0-9]{4}$/.test(station)?station:'-',lat:parseFloat(field('latitude_deg')),lon:parseFloat(field('longitude_deg'))});
+  }
+  return found;
+}
+function addresses(data){
+  return data.features.map(({properties:p,geometry:g})=>({
+    name:[p.name,[p.housenumber,p.street].filter(Boolean).join(' '),p.city,p.state,p.postcode,p.country].filter(Boolean).join(', '),
+    lat:g.coordinates[1],lon:g.coordinates[0],label:'HOME',station:'-'
+  }));
+}
+const valid=p=>p && Number.isFinite(p.lat)&&Math.abs(p.lat)<=90 && Number.isFinite(p.lon)&&Math.abs(p.lon)<=180;
+const bytes=s=>new TextEncoder().encode(s);
+const hex=s=>Array.from(bytes(s),b=>b.toString(16).padStart(2,'0')).join('');
+function command(p,keep,ssid,pass,open){
+  if(!valid(p))throw Error('Choose a location or enter valid coordinates.');
+  let line=['SET',p.lat.toFixed(6),p.lon.toFixed(6),p.label,p.station].join(' ');
+  if(keep)return line;
+  if(!ssid||bytes(ssid).length>32)throw Error('Network name must be 1–32 bytes.');
+  if(!open && (bytes(pass).length<8||bytes(pass).length>63))throw Error('Use an 8–63 byte Wi-Fi password or select open network.');
+  return line+' '+hex(ssid)+' '+(open?'-':hex(pass));
+}
+let matches=[],csv,revision=0;
+function selected(){
+  switch($('mode').value){
+    case 'sfo':return {label:'SFO',station:'KSFO',lat:37.6213,lon:-122.379};
+    case 'coords':return {label:'HOME',station:'-',lat:$('lat').valueAsNumber,lon:$('lon').valueAsNumber};
+    default:return matches[$('choice').selectedIndex];
+  }
+}
+function summarize(){
+  const p=selected();
+  $('summary').textContent=valid(p)?[p.name||p.label,p.lat.toFixed(5),p.lon.toFixed(5)].join(' · '):'';
+}
+function clearResults(){
+  revision++; matches=[]; $('results').hidden=true; $('choice').replaceChildren(); summarize();
+}
+$('mode').onchange=()=>{
+  const mode=$('mode').value, airport=mode==='airport';
+  $('search').hidden=!airport&&mode!=='address'; $('coords').hidden=mode!=='coords';
+  $('query').value=''; $('prompt').textContent=airport?'IATA or ICAO code, e.g. LHR or EGLL':'Street, city and country';
+  $('privacy').textContent=airport?'Downloads the worldwide OurAirports directory once per page.':'Search sends this text to Photon. Use coordinates to skip the lookup.';
+  clearResults();
+};
+$('query').oninput=clearResults;
+$('lat').oninput=$('lon').oninput=$('choice').onchange=summarize;
+$('keep').onchange=()=>{$('network').hidden=$('keep').checked};
+$('open').onchange=()=>{$('pass').disabled=$('open').checked;$('pass').value=''};
+$('find').onclick=async()=>{
+  clearResults();
+  const id=revision,q=$('query').value.trim(), airport=$('mode').value==='airport';
+  if(!q)return;
+  $('summary').textContent='Searching…';
+  try{
+    let list;
+    if(airport && csv)list=airports(csv,q.toUpperCase());
+    else{
+      const url=airport?airportURL:'https://photon.komoot.io/api/?limit=5&q='+encodeURIComponent(q);
+      const response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(30000)});
+      if(!response.ok)throw Error();
+      list=airport?airports(csv=await response.text(),q.toUpperCase()):addresses(await response.json());
+    }
+    if(id!==revision)return;
+    matches=list.filter(valid);
+    if(!matches.length){$('summary').textContent='No matches. Refine your search or use coordinates.';return}
+    for(const p of matches)$('choice').add(new Option(p.name));
+    $('results').hidden=false;summarize();
+  }catch{if(id===revision)$('summary').textContent='Search failed. Check the query and connection or enter coordinates.'}
+};
+$('query').onkeydown=e=>{if(e.key==='Enter')$('find').click()};
+async function configure(line,keep){
+  const port=await navigator.serial.requestPort();
+  await port.open({baudRate:115200});
+  const reader=port.readable.getReader(),writer=port.writable.getWriter();
+  const decoder=new TextDecoder();
+  let buffer='';
+  async function exchange(request,pattern){
+    const timer=setTimeout(()=>reader.cancel().catch(()=>{}),7000);
+    try{
+      await writer.write(bytes(request+'\n'));
+      while(true){
+        const {value,done}=await reader.read();
+        if(done)throw Error('No reply. Check the firmware and USB port, then reconnect.');
+        buffer+=decoder.decode(value,{stream:true});
+        const lines=buffer.split('\n');buffer=lines.pop().slice(-256);
+        for(const item of lines)if(pattern.test(item.trim()))return item.trim();
+      }
+    }finally{clearTimeout(timer)}
+  }
+  try{
+    const state=await exchange('HELLO',/^SKY1 (READY|NEW)$/);
+    if(keep&&state==='SKY1 NEW')throw Error('Enter Wi-Fi details for first setup.');
+    if(await exchange(line,/^SET (OK|ERR)$/)!=='SET OK')throw Error('Settings rejected. Check the location and network.');
+  }finally{
+    await reader.cancel().catch(()=>{});reader.releaseLock();writer.releaseLock();
+    await port.close().catch(()=>{});
+  }
+}
+$('save').onclick=async()=>{
+  $('save').disabled=true;
+  try{
+    const keep=$('keep').checked;
+    const line=command(selected(),keep,$('ssid').value,$('pass').value,$('open').checked);
+    $('status').textContent='Select the tracker USB port. Waiting for confirmation…';
+    await configure(line,keep);
+    $('pass').value='';
+    $('status').textContent='Saved. The board is restarting. Check its display for Wi-Fi and flight data.';
+  }catch(e){$('status').textContent=e.message}
+  finally{$('save').disabled=false}
+};
+summarize();
+if(!navigator.serial){$('save').disabled=true;$('status').textContent='USB setup requires desktop Chrome or Edge over localhost or HTTPS.'}
+</script>
+</html>
