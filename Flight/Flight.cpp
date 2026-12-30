@@ -12,6 +12,7 @@
 #include "settings.h"
 #include "motion.h"
 static DistanceHistory history;
+static uint32_t f_aircraftKey = 0;
 static Estimate f_estimate = Estimate::None;
 static Settings center;
 static char feedUrl[128];
@@ -577,6 +578,7 @@ void loop() {
 
 // ---- Standalone ADS-B worker (one request at a time, main loop stays responsive) ----
 struct AdsbResult {
+  uint32_t key;
   Estimate estimate;
   char status[12];
   char callsign[16];
@@ -606,7 +608,6 @@ struct Frame {
 struct Candidate {
   AdsbResult result;
   float seen;
-  uint32_t key;
 };
 static Candidate g_candidates[128];
 static int g_candidateCount = 0;
@@ -643,17 +644,23 @@ static void wifiReset() {
 }
 static void adsbSerialLine(char *line) {
   if (!strcmp(line, "ROUTE")) {
+    if (strcmp(f_status, "FLIGHT") != 0) {
+      Serial.println("ROUTE callsign=--- orig=--- dest=--- estimate=none label=---");
+      return;
+    }
     char degStr[8];
     if (f_dirValid)
       snprintf(degStr, sizeof degStr, "%03d", ((f_dirDeg % 360) + 360) % 360);
     else
       strcpy(degStr, "---");
-    Serial.printf(
-        "ROUTE callsign=%s orig=%s dest=%s type=%s degrees=%s estimate=%s label=%s\n",
-        f_callsign[0] ? f_callsign : "---", f_orig[0] && f_orig[0] != '?' ? f_orig : "---",
-        f_dest[0] && f_dest[0] != '?' ? f_dest : "---",
-        f_dirValid ? (f_dirIsHeading ? "HDG" : "TRK") : "---", degStr, estimateName(f_estimate),
-        !strcmp(f_status, "FLIGHT") ? flightLabel(center, f_orig, f_dest, f_estimate) : "---");
+    Serial.printf("ROUTE callsign=%s orig=%s dest=%s type=%s degrees=%s estimate=%s label=%s "
+                  "hex=%06lx distance_nm=%.3f alt=%.0f\n",
+                  f_callsign[0] ? f_callsign : "---",
+                  f_orig[0] && f_orig[0] != '?' ? f_orig : "---",
+                  f_dest[0] && f_dest[0] != '?' ? f_dest : "---",
+                  f_dirValid ? (f_dirIsHeading ? "HDG" : "TRK") : "---", degStr,
+                  estimateName(f_estimate), flightLabel(center, f_orig, f_dest, f_estimate),
+                  (unsigned long)f_aircraftKey, (double)f_dist, (double)f_alt);
     return;
   }
   if (!strcmp(line, "LED")) {
@@ -714,7 +721,7 @@ static void adsbSerialLine(char *line) {
   if (!strncmp(line, "STATUS", 6)) {
     const char *tlsErr = esp_err_to_name(g_lastHttpErr);
     Serial.printf(
-        "STATUS mode=%s version=trend1 wifi=%d ip=%s rssi=%d heap_free=%u heap_min=%u "
+        "STATUS mode=%s version=trend2 wifi=%d ip=%s rssi=%d heap_free=%u heap_min=%u "
         "heap_largest=%u "
         "http_status=%d "
         "http_err=%d feed_ok=%lu last_result_age_ms=%lu lat=%.4f lon=%.4f tls=%s tls_code=%d "
@@ -813,8 +820,9 @@ static void feedFinishObject() {
                ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "t"))
                : "?");
   snprintf(r.airline, sizeof r.airline, "%s", airline_from_callsign_net(r.callsign));
+  r.key = aircraftKey(hx);
   if (g_candidateCount < 128)
-    g_candidates[g_candidateCount++] = {r, (float)seenV, aircraftKey(hx)};
+    g_candidates[g_candidateCount++] = {r, (float)seenV};
   cJSON_Delete(root);
 }
 static esp_err_t feedEvent(esp_http_client_event_t *e) {
@@ -1291,9 +1299,13 @@ static void adsbWorker(void *) {
               (lookup < 0 || plane.localDist < g_candidates[lookup].result.localDist))
             lookup = i;
           Estimate trend = Estimate::None;
-          if (!known && center.traffic != Traffic::Nearby) {
+          if (center.traffic != Traffic::Nearby) {
             int64_t positionMs = g_feed.nowMs - (int64_t)lroundf(candidate.seen * 1000.f);
-            trend = history.observe(candidate.key, positionMs, plane.localDist);
+            bool strong = false;
+            trend = history.observe(plane.key, positionMs, plane.localDist, plane.alt, &strong);
+            if (routeConflict(center, plane.orig, plane.dest, trend, strong)) {
+              plane.orig[0] = plane.dest[0] = 0;
+            }
           }
           if (!selectTraffic(center, plane.orig, plane.dest, trend, plane.estimate))
             continue;
@@ -1418,6 +1430,7 @@ static void adsbDrain() {
       strncpy(f_type, r.type, sizeof f_type - 1);
       strncpy(f_orig, r.orig, sizeof f_orig - 1);
       strncpy(f_dest, r.dest, sizeof f_dest - 1);
+      f_aircraftKey = r.key;
       f_alt = r.alt;
       f_speed = r.speed;
       f_dist = r.localDist;

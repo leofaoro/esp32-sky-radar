@@ -28,7 +28,7 @@ Already updated? Go straight to [settings](https://leofaoro.github.io/esp32-sky-
 
 The board checks one uncached route per update. While a route is unknown, it compares three fresh positions from the same aircraft. Two consecutive distance changes in the same direction, each over 0.01 nautical miles and totaling at least 0.06 nautical miles, qualify as **Est. ARR** (closer) or **Est. DEP** (farther away). A reversal or a gap over ten seconds clears the estimate.
 
-Distance alone can misclassify overflights and turns. A reported route always takes priority, even if that removes the aircraft from the filter. **No matches** means no fresh aircraft currently qualify. Choose **All nearby aircraft** to skip filtering. [Update the firmware](https://leofaoro.github.io/esp32-sky-radar/install.html) to enable estimates with your existing settings.
+Callsign databases can describe an older flight. In airport modes the board checks local routes against the same aircraft’s distance and altitude. A conflicting direction requires at least four positions spanning six seconds, 0.18 nautical miles of consistent movement and 50 feet of supporting altitude change. Level flight requires 12 seconds and 0.45 nautical miles. When these checks pass, the board hides the disputed airport pair and marks the direction as estimated. Overflights and turns can still be misclassified. **No matches** means no fresh aircraft currently qualify. Choose **All nearby aircraft** to skip filtering. [Update the firmware](https://leofaoro.github.io/esp32-sky-radar/install.html) to enable estimates with your existing settings.
 
 ### Need help?
 
@@ -75,7 +75,7 @@ After uploading, use [browser settings](https://leofaoro.github.io/esp32-sky-rad
 
 ## Diagnostics and tests
 
-Open a 115200 baud serial terminal with newline endings. Use `HELLO` for setup state, `STATUS` for network and feed diagnostics, or `WIND`, `ROUTE` and `LED` for individual readings. Before configuring, `SELFTEST` runs a synthetic SFO parser check. Sending `RESET SETTINGS` clears this firmware's saved configuration and restarts. Before giving away a used device, erase all flash, including data left by previous firmware.
+Open a 115200 baud serial terminal with newline endings. Use `HELLO` for setup state, `STATUS` for network and feed diagnostics, or `WIND`, `ROUTE` and `LED` for individual readings. ROUTE includes the selected aircraft ID, altitude in feet and distance in nautical miles from the same display update. Before configuring, `SELFTEST` runs a synthetic SFO parser check. Sending `RESET SETTINGS` clears this firmware's saved configuration and restarts. Before giving away a used device, erase all flash, including data left by previous firmware.
 
 Run offline tests with a C++17 compiler and Node.js 18 or newer.
 

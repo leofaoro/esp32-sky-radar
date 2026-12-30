@@ -8,7 +8,8 @@
 static void testFlightLabel() {
   Settings s;
   s.traffic = Traffic::Both;
-  auto check = [&](const char *origin, const char *destination, Estimate estimate, const char *label) {
+  auto check = [&](const char *origin, const char *destination, Estimate estimate,
+                   const char *label) {
     assert(!strcmp(flightLabel(s, origin, destination, estimate), label));
   };
   check("MFR", "SFO", Estimate::None, "ARR");
@@ -71,7 +72,57 @@ static void testMotion() {
   assert(selectTraffic(s, "", "", out, shown) && shown == none);
 }
 
+static void testConflictingRoutes() {
+  Settings s;
+  s.traffic = Traffic::Both;
+  DistanceHistory h;
+  bool strong = false;
+  // QXE2147 was shown as SFO-LAX while approaching SFO. Replay the
+  // measured positions with constant altitude to test distance alone.
+  const double trace[][2] = {{37.6030, -122.3376}, {37.6035, -122.3388}, {37.6040, -122.3401},
+                             {37.6046, -122.3416}, {37.6052, -122.3428}, {37.6057, -122.3441},
+                             {37.6063, -122.3455}, {37.6068, -122.3466}, {37.6074, -122.3480},
+                             {37.6079, -122.3494}, {37.6086, -122.3509}, {37.6092, -122.3522},
+                             {37.6097, -122.3535}, {37.6103, -122.3549}};
+  int64_t t = 1000;
+  for (auto &pos : trace) {
+    auto trend = h.observe(1, t, haversine_nm(s.lat, s.lon, pos[0], pos[1]), 1000, &strong);
+    assert(!routeConflict(s, "DXB", "SFO", trend, strong));
+    assert(!routeConflict(s, "GEG", "PDX", trend, strong));
+    if (t < 13000)
+      assert(!routeConflict(s, "SFO", "LAX", trend, strong));
+    if (t >= 15000)
+      assert(routeConflict(s, "SFO", "LAX", trend, strong));
+    t += 2000;
+  }
+  Estimate trend = Estimate::None;
+  for (int i = 0; i < 4; i++) {
+    trend = h.observe(2, 1000 + i * 2000, 2.3f - i * .08f, 900 - i * 25, &strong);
+    assert(routeConflict(s, "KSFO", "LAX", trend, strong) == (i == 3));
+  }
+  Estimate shown = Estimate::None;
+  assert(selectTraffic(s, "", "", trend, shown));
+  assert(!strcmp(flightLabel(s, "", "", shown), "ARR"));
+  s.traffic = Traffic::Departures;
+  assert(!selectTraffic(s, "", "", trend, shown));
+  for (int i = 0; i < 4; i++)
+    trend = h.observe(3, 1000 + i * 2000, 1.f + i * .1f, 500 + i * 100, &strong);
+  assert(routeConflict(s, "SEA", "KSFO", trend, strong));
+  assert(!routeConflict(s, "SFO", "SEA", trend, strong));
+  s.traffic = Traffic::Nearby;
+  assert(!routeConflict(s, "SEA", "KSFO", trend, strong));
+  s.traffic = Traffic::Both;
+  for (int i = 0; i < 10; i++) {
+    // Climbing departure turns toward the airport.
+    trend = h.observe(4, 1000 + i * 2000, 3.f - i * .1f, 500 + i * 100, &strong);
+    assert(!routeConflict(s, "SFO", "LAX", trend, strong));
+  }
+  h.observe(1, 60000, 1.f, 0, &strong);
+  assert(!strong);
+}
+
 int main() {
+  testConflictingRoutes();
   testFlightLabel();
   testMotion();
   Settings s;

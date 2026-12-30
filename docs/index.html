@@ -147,7 +147,7 @@ function selected(){
 function showRule(){
   const rule={ARR:'Reported or estimated arrivals.',DEP:'Reported or estimated departures.',
     BOTH:'Flights starting or ending at this airport.',ALL:'Includes overflights and aircraft with unknown routes.'};
-  $('rule').textContent=rule[$('traffic').value]+($('traffic').value==='ALL'?'':' When routes are unknown, movement toward or away from the airport gives an estimated direction. Overflights can be misclassified.');
+  $('rule').textContent=rule[$('traffic').value]+($('traffic').value==='ALL'?'':' If a route is missing or conflicts with sustained movement, the tracker marks direction as estimated. Overflights can be misclassified.');
 }
 $('traffic').onchange=showRule;
 showRule();

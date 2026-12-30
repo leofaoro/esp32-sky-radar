@@ -36,11 +36,18 @@ class DistanceHistory {
     float distance;
     float previousStep;
     Estimate estimate;
+    int64_t start;
+    float altitude, startAltitude, startDistance;
+    uint8_t steps;
+    bool strong;
   };
   Track tracks[128] = {};
 
 public:
-  Estimate observe(uint32_t key, int64_t timestamp, float distance) {
+  Estimate observe(uint32_t key, int64_t timestamp, float distance, float altitude = 0,
+                   bool *strong = nullptr) {
+    if (strong)
+      *strong = false;
     if (!key || timestamp <= 0 || !isfinite(distance) || distance < 0)
       return Estimate::None;
     Track *slot = tracks;
@@ -54,14 +61,21 @@ public:
     }
     auto &t = *slot;
     if (t.key != key || timestamp - t.time > 10000) {
-      t = {timestamp, key, distance, 0, Estimate::None};
+      t = {};
+      t.time = t.start = timestamp;
+      t.key = key;
+      t.distance = t.startDistance = distance;
+      t.altitude = t.startAltitude = altitude;
       return Estimate::None;
     }
     // Position age can repeat or fluctuate slightly between feed snapshots.
     if (timestamp < t.time)
       return Estimate::None;
-    if (timestamp - t.time < 750)
+    if (timestamp - t.time < 750) {
+      if (strong)
+        *strong = t.strong;
       return t.estimate;
+    }
     const float step = distance - t.distance;
     t.estimate = Estimate::None;
     if (fabsf(step + t.previousStep) >= 0.06f) {
@@ -70,6 +84,26 @@ public:
       if (step > 0.01f && t.previousStep > 0.01f)
         t.estimate = Estimate::Outbound;
     }
+    // Require a longer, consistent leg before contradicting a callsign lookup.
+    if (fabsf(step) <= 0.01f || step * t.previousStep <= 0 || fabsf(t.previousStep) <= 0.01f) {
+      t.start = t.time;
+      t.startDistance = t.distance;
+      t.startAltitude = t.altitude;
+      t.steps = 0;
+    }
+    if (t.steps < 255)
+      ++t.steps;
+    const int64_t duration = timestamp - t.start;
+    const float travel = fabsf(distance - t.startDistance);
+    const float vertical = (altitude - t.startAltitude) * (step < 0 ? -1.f : 1.f);
+    // Level flight needs more evidence. Never reverse a route against a
+    // clear climb/descent, even when the aircraft is turning.
+    t.strong = t.estimate != Estimate::None && t.steps >= 3 && duration >= 6000 &&
+               travel >= 0.18f &&
+               (vertical >= 50 || (duration >= 12000 && travel >= 0.45f && vertical >= -25));
+    if (strong)
+      *strong = t.strong;
+    t.altitude = altitude;
     t.previousStep = step;
     t.distance = distance;
     t.time = timestamp;
@@ -77,7 +111,18 @@ public:
   }
 };
 
-// Even a conflicting route takes precedence over the distance estimate.
+// Discard the endpoints only on the current observation. Never reverse or
+// invent the airport pair, or change a cache entry shared by other aircraft.
+static bool routeConflict(const Settings &s, const char *origin, const char *destination,
+                          Estimate trend, bool strong) {
+  if (!strong || s.traffic == Traffic::Nearby || !origin[0] || !destination[0])
+    return false;
+  const bool arriving = matchesAirport(s, destination);
+  const bool departing = matchesAirport(s, origin);
+  return arriving != departing &&
+         ((departing && trend == Estimate::Inbound) || (arriving && trend == Estimate::Outbound));
+}
+
 static bool selectTraffic(const Settings &s, const char *origin, const char *destination,
                           Estimate trend, Estimate &shown) {
   shown = Estimate::None;
