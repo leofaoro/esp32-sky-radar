@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Install Sky Radar · ESP32-C6</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#071a24;color:#f3faff;font:16px/1.55 system-ui,sans-serif}
+main{max-width:620px;margin:5vh auto;padding:20px}small,p,li{color:#bfd4dd}small{letter-spacing:.08em}
+a{color:#78ebce}h1{font-size:34px;margin:6px 0;letter-spacing:-1px}h2{font-size:19px}
+section,details{background:#102c39;border:1px solid #284754;border-radius:18px;padding:20px;margin:18px 0}
+ol{padding-left:22px}li{margin-bottom:12px}button,#next{font:inherit;display:block;width:100%;text-align:center;text-decoration:none;border-radius:9px;padding:12px;cursor:pointer;font-weight:650;background:#69e6c2;color:#06232a;border:0}
+button:disabled{opacity:.5;cursor:default}progress{width:100%;accent-color:#69e6c2}summary{cursor:pointer}
+[hidden]{display:none!important}#status{color:#93ead9}#warning{color:#ffcf73}
+</style>
+<main>
+<small>SKY RADAR &nbsp; / &nbsp; 1 OF 2</small>
+<h1>Install on your board</h1>
+<p>Already see Sky Radar or “Set up tracker” on the display? <a href="./#configure">Skip to Wi-Fi and location</a>.</p>
+<section>
+<strong>Waveshare ESP32-C6-LCD-1.47 only</strong>
+<ol>
+<li>Open this page on your Mac or PC in Chrome or Edge. Plug in the board using a USB data cable. Unplug any other ESP boards.</li>
+<li>Click Install and select the port that appeared. Look for <b>USB JTAG/serial</b>, <b>usbmodem</b> on Mac or a <b>COM</b> number on Windows.</li>
+<li>Leave it connected while the installer writes and checks the firmware. Then continue to Wi-Fi and location.</li>
+</ol>
+<p id="warning">Installing replaces the current firmware. Only continue if you have the board listed above.</p>
+<button id="install" disabled>Install Sky Radar</button>
+<progress hidden id="progress" max="100"></progress>
+<p id="status" role="status">Loading installer… If this persists, refresh or check your connection.</p>
+<a id="next" hidden href="./#configure">Continue to Wi-Fi and location →</a>
+</section>
+<details id="help">
+<summary>No port listed or connection failed?</summary>
+<p>Use a cable that transfers files. Some charging cables power the screen but carry no data. Connect directly and close any serial monitors or other setup tabs.</p>
+<p><b>Mac</b> · Unlock your Mac and allow the accessory if prompted. Use Chrome or Edge instead of Safari.</p>
+<p><b>Windows</b> · In Device Manager, check which port under Ports (COM &amp; LPT) disappears when you unplug the board. Plug it back in and select that port.</p>
+<p>Still stuck? Hold BOOT while plugging in the board, then release it and try Install again. After installation, unplug and reconnect normally.</p>
+</details>
+<p><a href="https://github.com/leofaoro/esp32-sky-radar">Source &amp; manual setup</a> · <a href="licenses.txt">Installer licenses</a></p>
+</main>
+<script src="flash.js" defer></script>
+</html>

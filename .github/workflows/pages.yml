@@ -1,0 +1,52 @@
+name: Build and publish setup
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          node tests/setup.mjs
+          g++ -std=c++17 tests/settings.cpp -o /tmp/check_settings
+          /tmp/check_settings
+          npm ci --prefix installer --ignore-scripts
+          node tests/installer.mjs
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Compile for the Waveshare ESP32-C6-LCD-1.47
+        env:
+          ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS: https://espressif.github.io/arduino-esp32/package_esp32_index.json
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.0.7
+          arduino-cli lib install 'Adafruit BusIO@1.16.2'
+          arduino-cli lib install --no-deps 'Adafruit GFX Library@1.11.11'
+          arduino-cli compile --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,PartitionScheme=huge_app --output-dir build/firmware Flight
+      - run: node installer/build.mjs build/firmware
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/site
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

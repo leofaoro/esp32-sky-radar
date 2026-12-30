@@ -6,3 +6,5 @@ build/
 *.elf
 secrets.h
 arduino_secrets.h
+
+node_modules/

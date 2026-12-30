@@ -4,36 +4,26 @@ Turn a **Waveshare ESP32-C6-LCD-1.47** into a standalone flight tracker. It high
 
 No API keys, accounts or always-on computer are needed. The public aircraft feed is for **personal, noncommercial use**. Coverage and freshness vary. Use this display for curiosity only.
 
-## 1. Flash the tracker
+## [Start setup on Mac or Windows →](https://leofaoro.github.io/esp32-sky-radar/)
 
-Use a USB data cable and Arduino IDE 2. Install **esp32 by Espressif Systems** in Boards Manager and **Adafruit GFX Library** with **Adafruit BusIO** in Library Manager. The build was checked with versions 3.0.7, 1.11.11 and 1.16.2 respectively.
+You need the **Waveshare ESP32-C6-LCD-1.47**, a **USB data cable**, and desktop **Chrome or Edge**. The browser installer handles firmware and settings. No development tools or terminal commands are needed.
 
-1. Download and extract the repository or clone it. Open [Flight/Flight.ino](Flight/Flight.ino) and keep all files in the Flight folder together.
-2. Select **ESP32C6 Dev Module** and the board's USB port. Enable **USB CDC On Boot** and select **Huge APP** as the partition scheme.
-3. Upload and wait for the setup screen. Close Serial Monitor before configuring.
+1. **Connect** the board directly to your computer. Unplug any other ESP boards.
+2. **[Install Sky Radar](https://leofaoro.github.io/esp32-sky-radar/install.html)** if this is a new board. Installation replaces existing firmware. Choose the USB port and keep the board connected until verification finishes.
+3. **[Set location and Wi-Fi](https://leofaoro.github.io/esp32-sky-radar/#configure)**. Keep SFO, search by airport code (LHR or EGLL), find an address, or enter coordinates. Check the selected result. Enter a 2.4 GHz network and password or select an open network.
+4. **Save to tracker via USB**. Select the port again. Once the board restarts and shows a flight or **Clear skies**, you can close the browser and run it from USB power.
 
-With Arduino CLI and the dependencies installed, the equivalent build command is
+Already installed? Go straight to [settings](https://leofaoro.github.io/esp32-sky-radar/#configure) to move the tracker or change Wi-Fi. Select your location each time you save. The page starts at SFO. Choose **Keep the network** if only the location is changing.
 
-```sh
-arduino-cli compile --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,PartitionScheme=huge_app Flight
-```
+### Need help?
 
-## 2. Choose a location and Wi-Fi
-
-Run this from the extracted repository with Python 3. The server only exposes the setup page on your computer.
-
-```sh
-python3 -m http.server 8000 --bind 127.0.0.1 --directory docs
-```
-
-Open [the local setup page](http://127.0.0.1:8000/) in desktop Chrome or Edge with Web Serial support.
-
-1. Keep SFO or search by airport code (e.g. LHR or EGLL), street address or landmark. Check the selected result and coordinates. Manual latitude and longitude also work.
-2. Enter the exact 2.4 GHz network name and password, or select an open network. Captive portals and enterprise authentication are unsupported.
-3. Click **Connect & save to tracker** and select the board. The page confirms that the settings were saved. The board restarts and connects. Check the display for connection status.
-4. Stop the local server with Ctrl+C. Use any USB power supply for normal operation.
-
-To move the tracker, repeat setup and choose **Keep the network**. To change only Wi-Fi, reselect your location too. The page starts at SFO each time. If the display says **Check Wi-Fi**, verify the password and network band and try again. For **Offline** with Wi-Fi connected, check internet access, network time and feed availability.
+| What you see | What to do |
+| --- | --- |
+| Mac port picker | Allow the USB accessory if prompted. Look for USB JTAG/serial or `usbmodem`. Use Chrome or Edge instead of Safari. |
+| Windows port picker | Look for USB JTAG/serial or a `COM` number. Check Device Manager under Ports (COM & LPT) while unplugging and reconnecting the board. |
+| No port or connection fails | Try a data cable, close Serial Monitor and other setup tabs, and connect directly. For installation, hold BOOT while connecting USB, release it, and retry. Reconnect normally afterward. |
+| Check Wi-Fi | Verify the password and 2.4 GHz network. Captive portals and enterprise authentication are unsupported. |
+| Offline | Check internet access, network time and feed availability. |
 
 ## Reading the display
 
@@ -50,6 +40,22 @@ The tracker aims to refresh every two seconds. Network delays and route lookups 
 - Airport search downloads the public-domain [OurAirports directory](https://ourairports.com/data/) to the browser. Address search sends the entered text to [Photon](https://github.com/komoot/photon), using © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Search only when needed. For privacy, choose a nearby landmark or use approximate coordinates.
 - The setup page sends network details directly over USB. The board stores them and the selected location in unencrypted flash. No address text is stored on the board. Avoid sharing serial logs, which can include IP and aircraft location data.
 
+## Optional manual build
+
+Use a USB data cable and Arduino IDE 2. Install **esp32 by Espressif Systems** in Boards Manager and **Adafruit GFX Library** with **Adafruit BusIO** in Library Manager. The build was checked with versions 3.0.7, 1.11.11 and 1.16.2 respectively.
+
+1. Download and extract the repository or clone it. Open [Flight/Flight.ino](Flight/Flight.ino) and keep all files in the Flight folder together.
+2. Select **ESP32C6 Dev Module** and the board's USB port. Enable **USB CDC On Boot** and select **Huge APP** as the partition scheme.
+3. Upload and wait for the setup screen. Close Serial Monitor before configuring.
+
+With Arduino CLI and the dependencies installed, the equivalent build command is
+
+```sh
+arduino-cli compile --fqbn esp32:esp32:esp32c6:CDCOnBoot=cdc,PartitionScheme=huge_app Flight
+```
+
+After uploading, use [browser settings](https://leofaoro.github.io/esp32-sky-radar/#configure). To run the settings page locally, serve `docs` with `python3 -m http.server 8000 --bind 127.0.0.1 --directory docs` (use `py` on Windows) and visit [local settings](http://127.0.0.1:8000/#configure). The full web installer is built separately by [GitHub Actions](.github/workflows/pages.yml) using [Espressif esptool-js](https://github.com/espressif/esptool-js). The installer checks the chip type. Confirm the board model yourself before writing firmware.
+
 ## Diagnostics and tests
 
 Open a 115200 baud serial terminal with newline endings. Use `HELLO` for setup state, `STATUS` for network and feed diagnostics, or `WIND`, `ROUTE` and `LED` for individual readings. Before configuring, `SELFTEST` runs a synthetic SFO parser check. Sending `RESET SETTINGS` clears this firmware's saved configuration and restarts. Before giving away a used device, erase all flash, including data left by previous firmware.
@@ -60,4 +66,5 @@ Run offline tests with a C++17 compiler and Node.js 18 or newer.
 mkdir -p build
 c++ -std=c++17 tests/settings.cpp -o build/check_settings && build/check_settings
 node tests/setup.mjs
+node tests/installer.mjs
 ```

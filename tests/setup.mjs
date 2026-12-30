@@ -6,8 +6,13 @@ const source=readFileSync('docs/index.html','utf8').split('<script>')[1].split('
 const fields={mode:{value:'sfo'}};
 const document={getElementById:id=>fields[id]??={}};
 const navigator={serial:{}};
-const ctx={document,navigator,TextEncoder,TextDecoder,setTimeout,clearTimeout};
+const ctx={window:{addEventListener(){},scrollTo(){}},location:{hash:""},document,navigator,TextEncoder,TextDecoder,setTimeout,clearTimeout};
 vm.runInNewContext(source,ctx);
+assert.equal(fields.settings.hidden,true);
+ctx.location.hash='#configure';
+ctx.navigate();
+assert.equal(fields.settings.hidden,false);
+assert.equal(fields.start.hidden,true);
 const {command,selected,addresses,airports,configure}=ctx;
 const center=selected();
 assert.equal(command(center,false,'AB','',true),'SET 37.621300 -122.379000 SFO KSFO 4142 -');

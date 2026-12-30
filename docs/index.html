@@ -11,7 +11,7 @@ svg{width:64px;flex:none}h1{font-size:34px;letter-spacing:-1px;margin:0}h2{font-
 small,p{color:#b5cbd4;font-size:14px}small{display:block}a{color:#78ebce}
 section{background:#102c39;border:1px solid #284754;border-radius:18px;padding:22px;margin:18px 0}
 label{display:block;font-size:14px;margin:12px 0 5px}input,select,button{font:inherit;padding:12px;border-radius:9px;border:1px solid #486370;background:#081f2a;color:inherit;width:100%;min-width:0}
-input[type=checkbox]{width:auto;accent-color:#69e6c2}button{cursor:pointer;font-weight:650;background:#69e6c2;color:#06232a;border:0}button:hover{background:#a0ffe4}button:disabled{opacity:.6}
+input[type=checkbox]{width:auto;accent-color:#69e6c2}button{cursor:pointer;font-weight:650;background:#69e6c2;color:#06232a;border:0}[hidden]{display:none!important}.action{display:block;text-decoration:none;color:#06232a;background:#69e6c2;font-weight:650;padding:12px 16px;border-radius:10px;text-align:center}summary{cursor:pointer}details{margin:14px 0;color:#b5cbd4}code{color:#fff}button:hover{background:#a0ffe4}button:disabled{opacity:.6}
 .row{display:flex;gap:8px}.row button{width:auto}#status{color:#91f0d7;overflow-wrap:anywhere}
 :focus-visible{outline:2px solid #ffcf73;outline-offset:3px}#choice{white-space:normal}#summary{margin-bottom:0;color:#93ead9}
 </style>
@@ -20,10 +20,28 @@ input[type=checkbox]{width:auto;accent-color:#69e6c2}button{cursor:pointer;font-
 <circle cx="32" cy="32" r="30"/><circle cx="32" cy="32" r="19"/><circle cx="32" cy="32" r="8"/>
 <path d="M2 32H62M32 2V62" opacity=".45"/><path d="M32 32L52 10A30 30 0 0 1 62 32Z" fill="#6be5c4" opacity=".22"/><circle cx="48" cy="20" r="3" fill="#ffcf73" stroke="none"/></svg>
 <div><small>ESP32-C6 &nbsp; / &nbsp; USB SETUP</small><h1>Sky Radar</h1></div></header>
-<p>Connect a flashed tracker with a USB data cable. Close Serial Monitor and use desktop Chrome or Edge.</p>
+<div id="start">
+<p>Track aircraft near any airport or address with a <b>Waveshare ESP32-C6-LCD-1.47</b>.</p>
 <section>
-<h2>01 &nbsp; Tracking center</h2>
-<label for="mode">Track aircraft within 6 nautical miles of</label>
+<h2>Setting up a new board?</h2>
+<p>On Mac or Windows, open this page in Chrome or Edge. Plug in a USB data cable. You can install the firmware and set up Wi-Fi right here.</p>
+<a class="action" href="install.html">Install Sky Radar →</a>
+</section>
+<section>
+<h2>Already installed?</h2>
+<p>If your screen shows “Set up tracker”, a radar or “Check Wi-Fi”, go straight to settings.</p>
+<a href="#configure">Set location and Wi-Fi →</a>
+</section>
+<small><a href="https://github.com/leofaoro/esp32-sky-radar">Hardware, source and manual installation</a></small>
+</div>
+<div id="settings" hidden>
+<p><a href="#">← Back to start</a> &nbsp; / &nbsp; Step 2 of 2</p>
+<p>Keep the tracker plugged in. Choose where to track, enter Wi-Fi and click Save. If you just installed, select the USB port again when asked.</p>
+<details><summary>Which USB port should I pick?</summary>
+<p>Look for USB JTAG/serial, <code>usbmodem</code> on Mac or a <code>COM</code> number on Windows. If unsure, unplug the board and see which entry disappears. Reconnect before saving. Close any other tab or serial monitor using the port.</p></details>
+<section>
+<h2>Tracking center</h2>
+<label for="mode">Track within 6 nautical miles of</label>
 <select id="mode"><option value="sfo">SFO · San Francisco International</option><option value="airport">Another airport</option><option value="address">An address or landmark</option><option value="coords">Coordinates</option></select>
 <div id="search" hidden>
 <label for="query" id="prompt"></label>
@@ -36,10 +54,10 @@ input[type=checkbox]{width:auto;accent-color:#69e6c2}button{cursor:pointer;font-
 <label for="lon">Longitude (−180 to 180)</label><input id="lon" type="number" step="any">
 </div>
 <p id="summary" aria-live="polite"></p>
-<small>The board shares the selected coordinates with adsb.fi for flight data.</small>
+<small>Choose your location each time you save. The default is SFO. The board shares the selected coordinates with adsb.fi for flight data.</small>
 </section>
 <section>
-<h2>02 &nbsp; Wi-Fi</h2>
+<h2>Wi-Fi</h2>
 <label><input type="checkbox" id="keep"> Keep the network already saved on this board</label>
 <div id="network">
 <label for="ssid">2.4 GHz network name</label><input id="ssid" autocomplete="off" spellcheck="false">
@@ -48,8 +66,13 @@ input[type=checkbox]{width:auto;accent-color:#69e6c2}button{cursor:pointer;font-
 </div>
 <small>Wi-Fi details go only over USB. The board stores them unencrypted in flash.</small>
 </section>
-<button id="save">Connect &amp; save to tracker</button>
+<button id="save">Save to tracker via USB</button>
 <p role="status" id="status"></p>
+<details id="tips"><summary>Having trouble connecting?</summary>
+<p>Use a USB data cable and desktop Chrome or Edge. On Mac, allow the USB accessory when prompted. On Windows, look in Device Manager under Ports (COM &amp; LPT). Close other serial apps, reconnect the board and retry.</p>
+<p>If the display shows “Check Wi-Fi”, verify the password and use a 2.4 GHz network without a sign-in page. “Clear skies” means the tracker is working and no nearby aircraft match.</p>
+<p>Still running factory firmware? <a href="install.html">Install Sky Radar</a> first.</p></details>
+</div>
 <small>Airport data from <a href="https://ourairports.com/data/">OurAirports</a>. Address search by <a href="https://photon.komoot.io/">Photon</a> using © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>.</small>
 </main>
 <script>
@@ -183,10 +206,23 @@ $('save').onclick=async()=>{
     $('status').textContent='Select the tracker USB port. Waiting for confirmation…';
     await configure(line,keep);
     $('pass').value='';
-    $('status').textContent='Saved. The board is restarting. Check its display for Wi-Fi and flight data.';
-  }catch(e){$('status').textContent=e.message}
+    $('status').textContent='Saved! Wait for a flight or “Clear skies” on the display. Then you can close this page and use USB power anywhere on this Wi-Fi network.';
+  }catch(e){
+    const errors={NotFoundError:'No port selected. Click Save to choose the tracker.',NetworkError:'Could not open the port. Close other serial apps and reconnect the board.',SecurityError:'USB access was blocked. Allow serial access in your browser.'};
+    $('status').textContent=errors[e.name]||e.message;
+    if(e.name!=='NotFoundError')$('tips').open=true;
+  }
   finally{$('save').disabled=false}
 };
+function navigate(){
+  const configure=location.hash==='#configure';
+  $('settings').hidden=!configure;
+  $('start').hidden=configure;
+  if(!configure)$('pass').value='';
+  window.scrollTo(0,0);
+}
+window.addEventListener('hashchange',navigate);
+navigate();
 summarize();
 if(!navigator.serial){$('save').disabled=true;$('status').textContent='USB setup requires desktop Chrome or Edge over localhost or HTTPS.'}
 </script>
